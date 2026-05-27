@@ -126,6 +126,43 @@ Referência rápida dos códigos usados nas fichas. Atualizar se SERPRO/RFB modi
 - **22** Incorporação de reserva de capital
 - **23** Outros
 
+## Pagamentos Efetuados — Códigos
+
+Schema completo do item Pagamento em [`pagamentos.md`](pagamentos.md). Lista de códigos:
+
+### Saúde (dedutível sem limite — modelo Completo)
+
+- **09** Fonoaudiólogo (BR) | **20** Fonoaudiólogo (EX)
+- **10** Médico (BR) | **15** Médico (EX)
+- **11** Dentista (BR) | **16** Dentista (EX)
+- **12** Psicólogo (BR) | **17** Psicólogo (EX)
+- **13** Fisioterapeuta (BR) | **18** Fisioterapeuta (EX)
+- **14** Terapeuta ocupacional (BR) | **19** Terapeuta ocupacional (EX)
+- **21** Hospital/clínica/laboratório (BR) | **22** Hospital (EX)
+- **26** Plano de saúde (BR)
+
+### Educação (limite R$ 3.561,50/pessoa em 2026)
+
+- **01** Instrução (BR) | **02** Instrução (EX)
+
+### Pensão e Previdência
+
+- **30** Pensão alimentícia judicial (BR) | **31** (EX)
+- **33** Pensão divórcio cartorial (BR) | **34** (EX)
+- **36** Previdência privada/PGBL (limite 12% da renda)
+- **37** FUNPRESP
+- **38** FAPI
+- **50** Contribuição patronal empregada doméstica (NÃO dedutível desde 2019)
+
+### Informativos (NÃO dedutíveis)
+
+- **60** Honorários advocatícios | **61** Trabalhistas | **62** Sucumbenciais
+- **66** Outros profissionais liberais
+- **70** Aluguéis pagos
+- **71** Administrador de imóvel | **72** Corretor de imóveis
+- **76** Arrendamento rural
+- **99** Outros pagamentos
+
 ## DARF — Códigos principais
 
 - **0190** IRPF — Carnê-Leão (rendimentos do exterior, PF, autônomo, aluguel de PF)

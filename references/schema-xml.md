@@ -260,18 +260,53 @@ Tipo do item varia por quadro (visível em `tipoItens`):
 </rendPJ>
 ```
 
-## Item de `<pagamentos>` (Pagamento — saúde, educação, etc.)
+## Item de `<pagamentos>` (Pagamento)
 
-Schema (precisa verificar, não inspecionei em detalhes):
-- código (tipo: 10 médico, 11 dentista, 17 plano saúde, 21 escola pré-escolar, etc.)
-- niPrestador (CNPJ ou CPF do prestador)
-- nomePrestador
-- valor
-- parcelaNaoDedutivel
-- valorReembolsado
-- discriminacao
+**Schema completo descoberto** via descompilação de `serpro/ppgd/irpf/negocio/pagamentos/Pagamento.class` (em `lib-modulos/irpf-negocio-declaracao.jar`).
 
-Inspecionar arquivo Pagamento.class se for editar.
+Detalhes completos em [`pagamentos.md`](pagamentos.md) — incluindo todos os 14 atributos, lista de códigos, regras de cada tipo e exemplos prontos para 5 cenários comuns.
+
+Exemplo (consulta médica titular):
+```xml
+<item codigo="10"
+      contribuicaoEntePatrocinador="0,00"
+      cpfAlimentando="   .   .   -  "
+      cpfDependente="   .   .   -  "
+      dependenteOuAlimentando=""
+      descricao="Consulta cardiologia"
+      indice="0"
+      niBeneficiario="123.456.789-00"
+      nitEmpregadoDomestico=""
+      nomeBeneficiario="DR JOAO DA SILVA"
+      pais=""
+      parcelaNaoDedutivel="0,00"
+      tipo="T"
+      valorPago="350,00"/>
+```
+
+### Tag coleção `<pagamentos>`
+
+```xml
+<pagamentos
+    tipoItens="serpro.ppgd.irpf.negocio.pagamentos.Pagamento"
+    totalContribEmpregadoDomestico="0,00"
+    totalContribuicaoFunpresp="0,00"
+    totalContribuicaoPreviPrivada="0,00"
+    totalDeducoesInstrucao="0,00"
+    totalDespesasMedicas="3.300,00"
+    totalPensao="0,00"
+    totalPensaoCartoral="0,00"
+    ultimoIndiceGerado="1">
+  <item .../>
+</pagamentos>
+```
+
+Use `Compute-PagamentoTotais` (em `scripts/templates.ps1`) para recalcular os 7 totais agregados após cada edit.
+
+**Notas**:
+- `indice` em pagamentos é string SEM leading zeros (`"0"`, `"1"`, ...), diferente de bens (`"00001"`).
+- `tipo` = T (titular), D (dependente), A (alimentando). Diferente do `tipo` em bens.
+- `niBeneficiario` aceita CPF formatado `XXX.XXX.XXX-XX` OU CNPJ `XX.XXX.XXX/XXXX-XX`.
 
 ## Item de `<dependentes>`
 

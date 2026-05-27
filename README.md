@@ -96,15 +96,21 @@ irpf-assistente/
 ├── LICENSE                           MIT
 ├── references/
 │   ├── algoritmo-hash.md            Algoritmo SHA1+XOR("GO!PPGD") + eng. reversa
-│   ├── schema-xml.md                Schemas Bem, Divida, Rendimentos
+│   ├── schema-xml.md                Schemas Bem, Divida, Rendimentos, Pagamento
 │   ├── pitfalls-pgd.md              13 gotchas conhecidos do PGD
-│   ├── renda-variavel.md            Regras de apuração + DARF 6015
+│   ├── renda-variavel.md            Regras tributárias + DARF 6015
+│   ├── renda-variavel-xml.md        Schema XML completo da ficha Renda Variável
 │   ├── tabelas-codigos.md           Grupos/códigos IRPF + CNPJs comuns
-│   └── ano-2026.md                  Specs do exercício 2026 (IN 2.312/2026)
+│   ├── ano-2026.md                  Specs do exercício 2026 + tabela progressiva
+│   ├── pagamentos.md                Despesas médicas, educação, pensão, PGBL
+│   ├── modelo-tributacao.md         Simplificado vs Completo + tabela progressiva
+│   └── auditoria-deducoes.md        Checklist de oportunidades de restituição
 └── scripts/
     ├── ppgd-hash.ps1                Compute/Save/Test-PpgdHash
     ├── xlsx-reader.ps1              Parse-B3Trades, Parse-B3Position
-    └── templates.ps1                New-BemItem, New-DividaItem, Format-CNPJ
+    ├── templates.ps1                New-BemItem, New-DividaItem, New-PagamentoItem, Apply-RvMonthlyResult
+    ├── modelo-calc.ps1              Compute-IRSimplificado/Completo, Compare-Modelos
+    └── audit.ps1                    Invoke-AuditoriaDeducoes, Show-AuditoriaReport
 ```
 
 ## 🔬 Descobertas técnicas documentadas
@@ -169,6 +175,12 @@ Achou um bug, ou mais um pitfall do PGD? Quer adicionar suporte a Linux/Mac? Abr
 - Algoritmo de hash é processado em RAM
 
 ## 📖 Histórico
+
+- **v2.0 (2026-05-27)**: Cobertura completa para preenchimento end-to-end
+  - **M1 — Pagamentos Efetuados**: schema do `Pagamento.class` (14 atributos), 34 códigos de tipos (saúde, educação, pensão, previdência), função `New-PagamentoItem`, agregador `Compute-PagamentoTotais`, Fase 4.5 no workflow
+  - **M2 — Modelo Simplificado vs Completo**: tabela progressiva 2026, fórmulas em `modelo-calc.ps1`, `Compare-Modelos` apresenta diferença + recomendação, Fase 6.5 no workflow
+  - **M3 — Auditoria de Restituição**: checklist de deduções (PGBL, saúde, educação, doações incentivadas), `Invoke-AuditoriaDeducoes` estima economia em IR, Fase 8.5 no workflow
+  - **M4 — Renda Variável escrita no XML**: schema das classes `RendaVariavel`, `Operacoes`, `FundosInvestimentos`, `Apply-RvMonthlyResult` grava lucros/prejuízos por mês × categoria (Ação, FII, ETF, Day-Trade), Fase 5 expandida
 
 - **v1.0 (2026-05-26)**: Versão inicial, validada em sessão real de IRPF 2026 com ~60 itens cadastrados em Bens, 2 dívidas, apuração mensal de Renda Variável computada, DARF identificado e algoritmo de hash reverse-engineered.
 

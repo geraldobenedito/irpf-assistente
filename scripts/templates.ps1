@@ -12,6 +12,14 @@ function Format-BRNumber {
     return ([decimal]$Value).ToString("N$Decimals", $script:ptBR)
 }
 
+# Converte string formato pt-BR ("1.234,56") para decimal
+function Parse-BRNumber {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return [decimal]0 }
+    return [decimal]::Parse($Value, $script:ptBR)
+}
+
 # Gera um item Bem (para coleção <bens>)
 function New-BemItem {
     [CmdletBinding()]
@@ -55,6 +63,200 @@ function New-DividaItem {
     $valPgtoStr = Format-BRNumber $ValorPgtoAnual
 
     return '<item codigo="' + $Codigo + '" discriminacao="' + $Discriminacao + '" indice="' + $Indice + '" valorExercicioAnterior="' + $valAntStr + '" valorExercicioAtual="' + $valAtuStr + '" valorPgtoAnual="' + $valPgtoStr + '"/>'
+}
+
+# Gera um item Pagamento (para coleção <pagamentos>)
+# Schema descoberto em Pagamento.class (lib-modulos/irpf-negocio-declaracao.jar)
+function New-PagamentoItem {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Indice,                     # ex: "0", "1", "2" (sem leading zeros)
+        [Parameter(Mandatory)][ValidateSet('01','02','09','10','11','12','13','14','15','16','17','18','19','20','21','22','26','30','31','33','34','36','37','38','50','60','61','62','66','70','71','72','76','99')]
+        [string]$Codigo,
+        [Parameter(Mandatory)][string]$NomeBeneficiario,           # max 60 chars (médico, escola, plano)
+        [Parameter(Mandatory)][string]$NiBeneficiario,             # CPF ou CNPJ formatado
+        [Parameter(Mandatory)][decimal]$ValorPago,
+        [ValidateSet('T','D','A')][string]$Tipo = 'T',             # T titular, D dependente, A alimentando
+        [decimal]$ParcelaNaoDedutivel = 0,                          # reembolso
+        [decimal]$ContribuicaoEntePatrocinador = 0,                # apenas FUNPRESP
+        [string]$DependenteOuAlimentando = "",                     # nome max 60
+        [string]$CpfDependente = "",                                # se Tipo=D
+        [string]$CpfAlimentando = "",                               # se Tipo=A
+        [string]$Descricao = "",                                    # max 60
+        [string]$Pais = "",                                          # vazio para Brasil
+        [string]$NitEmpregadoDomestico = ""                         # apenas cod 50
+    )
+
+    # Validações de comprimento
+    if ($NomeBeneficiario.Length -gt 60) { Write-Warning "NomeBeneficiario truncado para 60 chars"; $NomeBeneficiario = $NomeBeneficiario.Substring(0,60) }
+    if ($DependenteOuAlimentando.Length -gt 60) { $DependenteOuAlimentando = $DependenteOuAlimentando.Substring(0,60) }
+    if ($Descricao.Length -gt 60) { $Descricao = $Descricao.Substring(0,60) }
+
+    # Validações de coerência
+    $cdsEducacao = @('01','02')
+    $cdsExterior = @('02','15','16','17','18','19','20','22','31','34')
+    $cdsSemReembolso = @('30','31','33','34','36','37','38','50','60','61','62','66','70','71','72','76')
+    $cdsFunpresp = @('37')
+    $cdsDomestico = @('50')
+
+    if ($Tipo -eq 'D' -and [string]::IsNullOrWhiteSpace($CpfDependente)) {
+        Write-Warning "Tipo=D requer CpfDependente"
+    }
+    if ($Tipo -eq 'A' -and [string]::IsNullOrWhiteSpace($CpfAlimentando)) {
+        Write-Warning "Tipo=A requer CpfAlimentando"
+    }
+    if ($cdsExterior -contains $Codigo -and [string]::IsNullOrWhiteSpace($Pais)) {
+        Write-Warning "Codigo $Codigo (exterior) requer Pais"
+    }
+    if ($ParcelaNaoDedutivel -gt 0 -and $cdsSemReembolso -contains $Codigo) {
+        Write-Warning "Codigo $Codigo nao aceita reembolso (ParcelaNaoDedutivel sera ignorada pelo PGD)"
+    }
+    if ($ContribuicaoEntePatrocinador -gt 0 -and $cdsFunpresp -notcontains $Codigo) {
+        Write-Warning "ContribuicaoEntePatrocinador so se aplica a FUNPRESP (cod 37)"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($NitEmpregadoDomestico) -and $cdsDomestico -notcontains $Codigo) {
+        Write-Warning "NIT empregado domestico so se aplica a cod 50"
+    }
+
+    # Defaults vazios formatados
+    $cpfDepStr = if ([string]::IsNullOrWhiteSpace($CpfDependente)) { "   .   .   -  " } else { $CpfDependente }
+    $cpfAliStr = if ([string]::IsNullOrWhiteSpace($CpfAlimentando)) { "   .   .   -  " } else { $CpfAlimentando }
+
+    $valPagoStr = Format-BRNumber $ValorPago
+    $parcStr = Format-BRNumber $ParcelaNaoDedutivel
+    $contribStr = Format-BRNumber $ContribuicaoEntePatrocinador
+
+    return '<item codigo="' + $Codigo + '" contribuicaoEntePatrocinador="' + $contribStr + '" cpfAlimentando="' + $cpfAliStr + '" cpfDependente="' + $cpfDepStr + '" dependenteOuAlimentando="' + $DependenteOuAlimentando + '" descricao="' + $Descricao + '" indice="' + $Indice + '" niBeneficiario="' + $NiBeneficiario + '" nitEmpregadoDomestico="' + $NitEmpregadoDomestico + '" nomeBeneficiario="' + $NomeBeneficiario + '" pais="' + $Pais + '" parcelaNaoDedutivel="' + $parcStr + '" tipo="' + $Tipo + '" valorPago="' + $valPagoStr + '"/>'
+}
+
+# Calcula totais agregados de pagamentos por codigo (para atualizar atributos <pagamentos>)
+function Compute-PagamentoTotais {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Items   # array de hashtables com codigo, valorPago, parcelaNaoDedutivel
+    )
+    $cdsMedicas = @('09','10','11','12','13','14','15','16','17','18','19','20','21','22','26')
+    $cdsEducacao = @('01','02')
+    $cdsPensao = @('30','31')
+    $cdsPensaoCart = @('33','34')
+    $cdsPrev = @('36','38')   # PGBL e FAPI
+    $cdsFunpresp = @('37')
+    $cdsDomestico = @('50')
+
+    $tot = @{
+        TotalDespesasMedicas = [decimal]0
+        TotalDeducoesInstrucao = [decimal]0
+        TotalPensao = [decimal]0
+        TotalPensaoCartoral = [decimal]0
+        TotalContribuicaoPreviPrivada = [decimal]0
+        TotalContribuicaoFunpresp = [decimal]0
+        TotalContribEmpregadoDomestico = [decimal]0
+    }
+    foreach ($it in $Items) {
+        $cod = $it.codigo
+        # Aceita decimal puro ou string em formato pt-BR
+        $val = if ($it.valorPago -is [string]) { Parse-BRNumber $it.valorPago } else { [decimal]$it.valorPago }
+        $reembolso = if ($it.parcelaNaoDedutivel -is [string]) { Parse-BRNumber $it.parcelaNaoDedutivel } else { [decimal]($it.parcelaNaoDedutivel) }
+        $efetivo = $val - $reembolso
+        if ($cdsMedicas -contains $cod)   { $tot.TotalDespesasMedicas += $efetivo }
+        if ($cdsEducacao -contains $cod)  { $tot.TotalDeducoesInstrucao += $val }   # PGD limita depois
+        if ($cdsPensao -contains $cod)    { $tot.TotalPensao += $val }
+        if ($cdsPensaoCart -contains $cod){ $tot.TotalPensaoCartoral += $val }
+        if ($cdsPrev -contains $cod)      { $tot.TotalContribuicaoPreviPrivada += $val }
+        if ($cdsFunpresp -contains $cod)  { $tot.TotalContribuicaoFunpresp += $val }
+        if ($cdsDomestico -contains $cod) { $tot.TotalContribEmpregadoDomestico += $val }
+    }
+    return $tot
+}
+
+# ============ RENDA VARIAVEL ============
+# Schema descoberto em serpro/ppgd/irpf/negocio/rendavariavel/*.class
+# Ver references/renda-variavel-xml.md para detalhes completos
+#
+# Categorias:
+#   - Operacoes Comuns (acoes, ETF, opcoes, futuros): <rendaVariavel><mes><operacoesComuns>
+#   - Day-Trade: <rendaVariavel><mes><operacoesDayTrade>
+#   - FII: <fundosInvestimentos><mesAbrev>
+
+$script:MesNamesRV = @('janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro')
+$script:MesNamesFII = @('jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez')
+
+# Atualiza atributo de um elemento de mes em <rendaVariavel>
+# Categoria: 'Comuns' ou 'DayTrade'
+# AtribAtivo: nome do atributo do mercado (mercadoVistaAcoes, mercadoOpcoesAcoes, etc.)
+function Set-RendaVariavelMes {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Content,
+        [Parameter(Mandatory)][ValidateRange(1,12)][int]$Mes,
+        [Parameter(Mandatory)][ValidateSet('Comuns','DayTrade')][string]$Categoria,
+        [Parameter(Mandatory)][string]$AtribAtivo,    # e.g. mercadoVistaAcoes
+        [Parameter(Mandatory)][decimal]$Valor          # negativo = prejuizo
+    )
+    $mesName = $script:MesNamesRV[$Mes - 1]
+    $opTag = if ($Categoria -eq 'Comuns') { 'operacoesComuns' } else { 'operacoesDayTrade' }
+
+    # Localizar <mesName ...> dentro de <rendaVariavel>
+    $rvStart = $Content.IndexOf('<rendaVariavel ')
+    if ($rvStart -lt 0) { throw "Tag <rendaVariavel> nao encontrada" }
+    $mesStart = $Content.IndexOf("<$mesName ", $rvStart)
+    if ($mesStart -lt 0) { throw "<$mesName> nao encontrado dentro de <rendaVariavel>" }
+    # Localizar <opTag dentro deste mes
+    $opStart = $Content.IndexOf("<$opTag ", $mesStart)
+    $opEnd = $Content.IndexOf('/>', $opStart) + 2
+    $opTag_full = $Content.Substring($opStart, $opEnd - $opStart)
+    # Substituir o atributo
+    $newValor = Format-BRNumber $Valor
+    $newOpTag = $opTag_full -replace ([regex]::Escape("$AtribAtivo=`"") + '[^"]*' + [regex]::Escape('"')), "$AtribAtivo=`"$newValor`""
+    if ($newOpTag -eq $opTag_full) {
+        Write-Warning "Atributo $AtribAtivo nao encontrado em $opTag (mes $mesName)"
+        return $Content
+    }
+    return $Content.Substring(0, $opStart) + $newOpTag + $Content.Substring($opEnd)
+}
+
+# Atualiza atributo de um elemento de mes em <fundosInvestimentos> (FII)
+# Atrib: resultLiquidoMes, impostoRetidoFonte, impostoPago
+function Set-FundosInvestimentosMes {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Content,
+        [Parameter(Mandatory)][ValidateRange(1,12)][int]$Mes,
+        [Parameter(Mandatory)][string]$Atrib,
+        [Parameter(Mandatory)][decimal]$Valor
+    )
+    $mesName = $script:MesNamesFII[$Mes - 1]
+    $fiStart = $Content.IndexOf('<fundosInvestimentos')
+    if ($fiStart -lt 0) { throw "<fundosInvestimentos> nao encontrado" }
+    $mesStart = $Content.IndexOf("<$mesName ", $fiStart)
+    if ($mesStart -lt 0) { throw "<$mesName> (abrev) nao encontrado dentro de <fundosInvestimentos>" }
+    $mesEnd = $Content.IndexOf('/>', $mesStart) + 2
+    $mesTag = $Content.Substring($mesStart, $mesEnd - $mesStart)
+    $newValor = Format-BRNumber $Valor
+    $newMesTag = $mesTag -replace ([regex]::Escape("$Atrib=`"") + '[^"]*' + [regex]::Escape('"')), "$Atrib=`"$newValor`""
+    if ($newMesTag -eq $mesTag) {
+        Write-Warning "Atributo $Atrib nao encontrado em <$mesName> de fundosInvestimentos"
+        return $Content
+    }
+    return $Content.Substring(0, $mesStart) + $newMesTag + $Content.Substring($mesEnd)
+}
+
+# Aplica resultado consolidado mensal (de Compute-RvApuracao) na ficha RV
+# Categoria: 'Acao' (mercadoVistaAcoes Comuns), 'FII' (fundosInvestimentos), 'ETF' (mercadoVistaAcoes Comuns), 'DayTrade'
+function Apply-RvMonthlyResult {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Content,
+        [Parameter(Mandatory)][ValidateRange(1,12)][int]$Mes,
+        [Parameter(Mandatory)][ValidateSet('Acao','FII','ETF','DayTrade')][string]$Categoria,
+        [Parameter(Mandatory)][decimal]$ResultadoLiquido
+    )
+    switch ($Categoria) {
+        'Acao' { return Set-RendaVariavelMes -Content $Content -Mes $Mes -Categoria Comuns -AtribAtivo 'mercadoVistaAcoes' -Valor $ResultadoLiquido }
+        'ETF'  { return Set-RendaVariavelMes -Content $Content -Mes $Mes -Categoria Comuns -AtribAtivo 'mercadoVistaAcoes' -Valor $ResultadoLiquido }
+        'DayTrade' { return Set-RendaVariavelMes -Content $Content -Mes $Mes -Categoria DayTrade -AtribAtivo 'mercadoVistaAcoes' -Valor $ResultadoLiquido }
+        'FII'  { return Set-FundosInvestimentosMes -Content $Content -Mes $Mes -Atrib 'resultLiquidoMes' -Valor $ResultadoLiquido }
+    }
 }
 
 # Gera um item Rendimento Isento padrão (poupanca, ganhos acoes, indenizacoes, etc.)

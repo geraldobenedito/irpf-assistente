@@ -169,25 +169,180 @@ Para cada ficha do IRPF, compare informe vs declaração:
 - Por credor + valor anterior + valor atual + pgto anual
 
 ### Pagamentos (`<pagamentos>`)
-- Saúde, educação, previdência
+Veja Fase 4.5 abaixo para cobertura detalhada (despesas médicas, educação, previdência, pensão).
 
 **Resultado**: tabela de inconsistências por ficha.
 
+## Fase 4.5 — Pagamentos Efetuados (despesas médicas, educação, previdência)
+
+Esta fase processa informes de saúde/educação/previdência e cadastra itens em `<pagamentos>`. **Crítico para otimizar restituição** no modelo Completo (despesas médicas sem limite, educação R$ 3.561,50/pessoa, PGBL 12%, pensão judicial sem limite).
+
+Veja [`references/pagamentos.md`](references/pagamentos.md) para schema completo, lista de códigos e exemplos.
+
+### Fontes de informe
+
+| Fonte | Conteúdo | Como obter |
+|---|---|---|
+| Plano de saúde (operadora) | Total pago no ano por beneficiário + reembolsos | Portal da operadora ou app, geralmente em "Imposto de Renda" ou "Informes" |
+| DMED (Receita Federal) | Consolidado de planos de saúde / hospitais | e-CAC → Meu Imposto de Renda → consultar DMED |
+| Recibos de profissionais autônomos | Cada consulta com CPF + nome do paciente | Manual (PDFs/scans) |
+| Escolas | Valor total anual com CNPJ da instituição | Boleto/nota fiscal anual |
+| Universidades | Mensalidades de graduação/pós | Portal do aluno → financeiro |
+| Operadora de PGBL | Total contribuído no ano | Informe anual da seguradora/banco |
+| Comprovantes de pensão | Comprovante de transferência mensal | Manual + decisão judicial |
+
+### Cross-reference
+
+Para cada item informado:
+
+1. **Identificar código** correto (ver [`pagamentos.md`](references/pagamentos.md) §"Tabela completa de códigos")
+2. **Determinar `tipo`**: T titular, D dependente (precisa estar em `<dependentes>`), A alimentando (precisa estar em `<alimentandos>`)
+3. **Coletar `niBeneficiario`** (CPF do profissional autônomo, CNPJ da empresa)
+4. **Calcular `parcelaNaoDedutivel`** (reembolsos recebidos do plano de saúde ou seguro saúde)
+5. **Verificar se já existe** na declaração (mesmo CNPJ + mesmo código + mesmo `tipo` → atualizar; senão → criar)
+
+### Aplicação
+
+Use `New-PagamentoItem` em `scripts/templates.ps1`. Sempre:
+
+1. **Backup** antes (já feito por `Initialize-IrpfEdit`)
+2. Inserir item via `Add-ItemToCollection -TagName "pagamentos"`
+3. **Atualizar `ultimoIndiceGerado`** (string sem leading zeros)
+4. **Recalcular 7 totais** via `Compute-PagamentoTotais` e atualizar atributos `<pagamentos>`:
+   - `totalDespesasMedicas` (códigos 09–22, 26)
+   - `totalDeducoesInstrucao` (códigos 01, 02)
+   - `totalPensao` (códigos 30, 31)
+   - `totalPensaoCartoral` (códigos 33, 34)
+   - `totalContribuicaoPreviPrivada` (códigos 36, 38)
+   - `totalContribuicaoFunpresp` (código 37)
+   - `totalContribEmpregadoDomestico` (código 50)
+5. Salvar XML, recalcular `.conf`
+
+### Validações antes de aplicar
+
+- Despesas médicas com dependente: **dependente deve existir** em `<dependentes>` com mesmo CPF
+- Pensão alimentícia: **alimentando deve existir** em `<alimentandos>`
+- Pagamentos no exterior (códigos 02, 15-20, 22, 31, 34): preencher campo `pais`
+- Limite de educação R$ 3.561,50/pessoa: avisar usuário (PGD aplica corte automaticamente)
+- PGBL: avisar que limite é 12% da renda bruta tributável
+
+### Apresentar plano
+
+Tabela de items propostos para aprovação:
+```
+Cod | Tipo | Beneficiário | CNPJ/CPF | Valor pago | Reembolso | Dedutível
+10  | T    | Dr Silva     | 123...   | R$ 350,00  | R$ 0,00   | R$ 350,00
+26  | T    | Bradesco     | 92...    | R$ 14.760  | R$ 2.450  | R$ 12.310
+01  | D    | Colegio SP   | 11...    | R$ 18.500  | R$ 0,00   | R$ 3.561,50 (limitado)
+```
+
+## Fase 6.5 — Otimizar modelo Simplificado vs Completo
+
+**Quando executar**: após cadastrar todos os Pagamentos (Fase 4.5) e todos os Rendimentos. Antes de Aplicar (Fase 7).
+
+Veja [`references/modelo-tributacao.md`](references/modelo-tributacao.md) para fórmulas completas, tabela progressiva e limites de dedução.
+
+### Workflow
+
+1. **Ler os totais do XML** via `Get-RendimentosFromXml` (em `scripts/modelo-calc.ps1`)
+   - O PGD já mantém valores agregados em `<resumo>/<calculoImposto>` e `<resumo>/<rendimentosTributaveisDeducoes>` — usar esses como fonte
+   - Fallback se ausentes: somar manualmente das coleções
+
+2. **Calcular ambos os modelos**:
+   - Simplificado: 20% da renda tributável (limite R$ 16.754,34 em 2026)
+   - Completo: dependentes + saúde + educação (limitada R$ 3.561,50/pessoa) + PGBL (limite 12%) + pensão judicial + prev. oficial
+
+3. **Aplicar `Apply-TabelaProgressiva`** para ambas as bases. Tabela 2026 (ano-base 2025) embutida em `scripts/modelo-calc.ps1`.
+
+4. **Apresentar comparativo** via `Compare-Modelos -XmlPath $xmlPath`. Saída inclui:
+   - Total tributável + IRRF retido
+   - Base/IR/IR final em cada modelo
+   - Recomendação (modelo + economia em R$)
+
+5. **Aplicar** via `Set-TipoDeclaracao` se a recomendação difere do atual. **Atenção**: o atributo `tipoDeclaracao` em `<resumo>/<calculoImposto>/<identificadorDec>` é 1=Original, 2=Retificadora — NÃO controla Simplif/Completo diretamente. O PGD escolhe automaticamente o melhor pelo cálculo. A escolha de modelo é refletida implicitamente em `<resumo>/<rendimentosTributaveisDeducoes>` (preenche `descontoSimplificado` ou `totalDeducoes`).
+
+### Pitfall: discrepância vs PGD
+
+O cálculo do skill pode divergir do PGD em até R$ 500 (~0,5% em casos de IR ~R$ 100k) porque:
+- PGD pode aplicar ajustes da Lei 14.754 (offshore/cripto)
+- Cálculos intermediários com 4-6 casas decimais vs 2 casas
+- Considerar `impostoDevidoLei14754`, `impostoDevidoRRA` para casos especiais
+
+Para validação final, **sempre confiar no PGD** após reabrir e salvar.
+
 ## Fase 5 — Renda Variável (se B3 fornecido)
 
-Veja `references/renda-variavel.md` para regras completas.
+Veja [`references/renda-variavel.md`](references/renda-variavel.md) para regras tributárias e [`references/renda-variavel-xml.md`](references/renda-variavel-xml.md) para schema XML.
 
-Resumo:
-- Para cada ticker, processar todos os trades cronologicamente → PM ponderado
+### 5.1 Calcular apuração mensal
+
+- Para cada ticker, processar todos os trades cronologicamente → PM ponderado (`Compute-PrecoMedio` em `xlsx-reader.ps1`)
 - Para cada VENDA no ano, computar lucro = (preço_venda - PM) × qty
 - Agrupar por mês + categoria:
-  - **Ações Comuns**: isenção R$ 20.000/mês de vendas. Acima: 15% IR sobre lucro
+  - **Ações Comuns** (incl. BDR, ETF não-RF): isenção R$ 20.000/mês de vendas. Acima: 15% IR sobre lucro
   - **FII**: 20% IR sempre, sem isenção
-  - **ETF**: 15% IR sempre, sem isenção (exceto ETF de Renda Fixa)
+  - **Day-Trade**: 20% IR sempre
 - Prejuízos acumulam por categoria, compensam lucros futuros da MESMA categoria
 - DARF mensal com código **6015**
 
-A ficha Renda Variável do PGD tem schema XML complexo. **Recomendação: gerar tabela mês a mês e instruir o usuário a lançar manualmente no PGD** (mais seguro que editar o XML dessa ficha).
+### 5.2 Escrever no XML
+
+O schema da ficha Renda Variável é **conhecido** e a escrita é **automatizada**:
+
+```powershell
+. "$env:USERPROFILE\.claude\skills\irpf-assistente\scripts\templates.ps1"
+$content = Apply-RvMonthlyResult -Content $content -Mes 8 -Categoria 'ETF' -ResultadoLiquido 8072.82
+$content = Apply-RvMonthlyResult -Content $content -Mes 4 -Categoria 'FII' -ResultadoLiquido -15759.19
+$content = Apply-RvMonthlyResult -Content $content -Mes 1 -Categoria 'Acao' -ResultadoLiquido -175.49
+```
+
+**Função `Apply-RvMonthlyResult`** detecta a categoria e escreve no atributo correto:
+- `Acao` / `ETF` → `<rendaVariavel><mes><operacoesComuns>` atributo `mercadoVistaAcoes`
+- `DayTrade` → `<rendaVariavel><mes><operacoesDayTrade>` atributo `mercadoVistaAcoes`
+- `FII` → `<fundosInvestimentos><mesAbrev>` atributo `resultLiquidoMes`
+
+### 5.3 Importante: o PGD recalcula
+
+O PGD **recalcula automaticamente** ao abrir/salvar:
+- `resultadoLiquidoMes` (soma das categorias do mercado)
+- `baseCalculoImposto`
+- `prejuizoCompensar`
+- `impostoDevido`
+- Totais agregados em `<rendaVariavel>` / `<fundosInvestimentos>`
+
+Portanto, **escrever apenas os VALORES DE LUCRO/PREJUÍZO bruto por categoria do mercado** é suficiente — o resto vem calculado.
+
+### 5.4 IRRF e DARFs pagos (manual)
+
+O skill NÃO escreve automaticamente:
+- **IRRF "dedo-duro" retido** (campo `impostoRetidoFonteLei11033`) — depende de cada venda
+- **DARFs pagos** (campo `impostoPago`) — informado separadamente pelo contribuinte
+
+**Após o skill aplicar lucros**, o usuário deve **manualmente no PGD**:
+1. Validar os valores aplicados
+2. Lançar IRRF retido nos meses com vendas FII / day-trade / ações > R$ 20k
+3. Lançar DARFs pagos (com data e número de autenticação)
+
+### 5.5 Diff antes de aplicar
+
+Sempre apresentar tabela ANTES de escrever:
+
+```
+=== APLICAR NO XML — Renda Variável ===
+
+Mes  | Categoria | Atributo                | Antes  | Depois
+-----+-----------+-------------------------+--------+-------------
+Jan  | Acao      | rv/jan/comuns/vistaAcoes| 0,00   | -175,49
+Fev  | Acao      | rv/fev/comuns/vistaAcoes| 0,00   |  3.139,77
+Abr  | Acao      | rv/abr/comuns/vistaAcoes| 0,00   |    667,82
+Abr  | FII       | fi/abr/resultLiquidoMes | 0,00   | -15.759,19
+Ago  | ETF       | rv/ago/comuns/vistaAcoes| 0,00   |  8.072,82
+...
+
+Aprovar? (sim/não/por mês)
+```
+
+Só aplicar após confirmação do usuário.
 
 ## Fase 6 — Apresentar plano
 
@@ -224,6 +379,55 @@ Use `AskUserQuestion` para decisões granulares:
 
 ### Itens com schema desconhecido:
 Se precisar criar item em coleção nova (ex: primeiro item de Dívidas), descompile a classe Java do PGD para descobrir o schema. Veja `references/algoritmo-hash.md` seção "Engenharia reversa".
+
+## Fase 8.5 — Auditoria de oportunidades de restituição
+
+**Quando executar**: depois de Apply (Fase 7) e antes do Relatório final (Fase 8). Só faz sentido se o modelo recomendado for Completo (no Simplificado, as deduções itemizadas não importam).
+
+Veja [`references/auditoria-deducoes.md`](references/auditoria-deducoes.md) para checklist completo e regras de cada dedução.
+
+### Workflow
+
+1. **Computar alíquota marginal** pela renda total tributável (até 27,5% em 2026)
+2. **Para cada categoria de dedução**:
+   - Limite legal (ex: PGBL = 12% da renda, Educação = R$ 3.561,50/pessoa, ECA = 1% do IR devido)
+   - Valor atualmente declarado
+   - Gap = limite − atual
+   - Economia máxima = gap × alíquota marginal (da base) OU gap direto (do imposto)
+3. **Apresentar tabela** via `Show-AuditoriaReport -Audit (Invoke-AuditoriaDeducoes -XmlPath $xml)`
+
+### Saída esperada
+
+Tabela ordenada por economia máxima, com:
+- Categoria
+- Limite legal calculado
+- Valor atualmente declarado
+- Gap (potencial não usado)
+- Economia máxima estimada se o gap fosse preenchido
+
+Mais "ECONOMIA MÁXIMA POTENCIAL" agregada.
+
+### Princípios éticos OBRIGATÓRIOS
+
+- **NUNCA** sugerir valores específicos para preencher o gap
+- **SEMPRE** avisar que cada dedução precisa de comprovante válido
+- **NUNCA** induzir o usuário a inflar deduções sem comprovação
+- Lembrar: sonegação fiscal (Lei 8.137/90) é crime punível com 2-5 anos + multa
+- Encorajar consulta a contador em casos complexos
+
+### Exemplo de mensagem ao usuário (template)
+
+```
+AUDITORIA - oportunidades NÃO USADAS na sua declaração:
+
+1. **PGBL** — você pode contribuir até R$ 50.202 (12% da sua renda).
+   Cada R$ 1 contribuído reduz R$ 0,275 de IR.
+   Se você contribuir até o limite: economia de até R$ 13.806.
+   ⚠️ Você precisa de PGBL, não VGBL. E precisa contribuir à previdência oficial.
+
+2. **Doações incentivadas** (ECA, Idoso, PRONAS, PRONON, FUMCAD/Esporte/Cultura)
+   ...
+```
 
 ## Fase 8 — Relatório final
 
