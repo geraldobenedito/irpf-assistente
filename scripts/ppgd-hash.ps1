@@ -1,6 +1,17 @@
 # PPGD Hash Functions
-# Algoritmo: hash[i] = (SHA1(arquivo)[i] << 1) XOR (SHA1("GO!PPGD" ISO-8859-1)[i] >> 1)
-# Saída: 40 chars hex uppercase
+#
+# Algoritmo de integridade do arquivo .conf do PGD (Programa Gerador da Declaracao IRPF):
+#   hash[i] = (SHA1(arquivo)[i] << 1) XOR (SHA1(<chave_ppgd>)[i] >> 1)
+# Saida: 40 chars hex uppercase
+#
+# A constante de chave abaixo foi descoberta via engenharia reversa do JAR do PGD
+# (classe serpro.ppgd.negocio.util.FabricaUtilitarios.getPPGDId).
+#
+# AVISO LEGAL E ETICO:
+# Esta implementacao se ampara na Lei 9.609/98 art. 6 IV (descompilacao para fins
+# de interoperabilidade dos proprios dados do usuario). USE APENAS para sua propria
+# declaracao ou com autorizacao explicita do titular. NAO use para fraudar ou
+# distribuir declaracoes adulteradas para transmissao.
 #
 # Uso:
 #   . .\ppgd-hash.ps1
@@ -8,11 +19,16 @@
 #   Save-PpgdHash "C:\path\to\file.xml" "C:\path\to\file.conf"
 #   $valid = Test-PpgdHash "C:\path\to\file.xml" "C:\path\to\file.conf"
 
+# Default da chave PPGD descoberta na FabricaUtilitarios.getPPGDId().
+# Override possivel via property "ppgd.id" em aplicacao.properties
+# (PGD nao define por padrao). Ver references/algoritmo-hash.md.
+$script:DEFAULT_PPGD_ID = "GO!PPGD"
+
 function Compute-PpgdHash {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$XmlPath,
-        [string]$PpgdId = "GO!PPGD"
+        [string]$PpgdId = $script:DEFAULT_PPGD_ID
     )
     if (-not (Test-Path $XmlPath)) { throw "Arquivo nao encontrado: $XmlPath" }
     $data = [System.IO.File]::ReadAllBytes($XmlPath)

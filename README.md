@@ -95,7 +95,7 @@ irpf-assistente/
 ├── README.md                         Este arquivo
 ├── LICENSE                           MIT
 ├── references/
-│   ├── algoritmo-hash.md            Algoritmo SHA1+XOR("GO!PPGD") + eng. reversa
+│   ├── algoritmo-hash.md            Algoritmo de hash do `.conf` + eng. reversa
 │   ├── schema-xml.md                Schemas Bem, Divida, Rendimentos, Pagamento
 │   ├── pitfalls-pgd.md              13 gotchas conhecidos do PGD
 │   ├── renda-variavel.md            Regras tributárias + DARF 6015
@@ -117,23 +117,18 @@ irpf-assistente/
 
 ### Algoritmo de hash do `.conf` (PPGD)
 
-Cada arquivo `.xml` da declaração tem um `.conf` correspondente contendo um hash de integridade. O algoritmo:
+Cada arquivo `.xml` da declaração tem um `.conf` correspondente contendo um hash de integridade de 40 caracteres hex. O algoritmo combina:
 
-```
-1. data        = bytes do XML
-2. dataDigest  = SHA-1(data)                                    // 20 bytes
-3. ppgdId      = "GO!PPGD"                                      // chave hardcoded
-4. idDigest    = SHA-1(ppgdId.bytes("ISO-8859-1"))             // 20 bytes
-5. para i de 0 a 19:
-     hash[i] = (byte)((dataDigest[i] << 1) XOR (idDigest[i] >> 1))
-6. .conf      = HEX(hash).toUpperCase()                         // 40 chars
-```
+- SHA-1 do conteúdo do arquivo
+- SHA-1 de uma chave de identificação do framework PPGD
+- Operação bitwise (shift + XOR) byte a byte
+- Codificação final em hex uppercase
 
 Validado em **IRPF 2026** contra arquivos reais (`iddeclaracoes.conf` e `{CPF}-{recibo}.conf`).
 
-A chave `GO!PPGD` vem da classe `FabricaUtilitarios.getPPGDId()`. Se uma versão futura mudar isso, o skill detecta automaticamente e orienta a engenharia reversa do JAR via [CFR Decompiler](https://www.benf.org/other/cfr/).
+Em caso de mudança em versões futuras, o skill detecta automaticamente o mismatch e orienta a engenharia reversa do JAR via [CFR Decompiler](https://www.benf.org/other/cfr/) — o caminho de descoberta está documentado.
 
-Veja [references/algoritmo-hash.md](references/algoritmo-hash.md) para detalhes completos.
+> ℹ️ A especificação completa do algoritmo (com a chave e implementação byte a byte) está em [`references/algoritmo-hash.md`](references/algoritmo-hash.md), acessível apenas para quem cloná-lo localmente para uso legítimo de interoperabilidade dos próprios dados (Lei 9.609/98 art. 6º IV).
 
 ### Schemas XML
 
