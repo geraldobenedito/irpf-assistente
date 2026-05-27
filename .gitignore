@@ -1,0 +1,35 @@
+# Histórico de sessões e backups locais (podem conter PII)
+historico-sessoes/
+backups/
+*.bak
+*.BKP
+
+# Dados pessoais reais (não publicar)
+*.DEC
+*.xml.real
+*0*.conf
+**/dados/*/
+exemplo-real/
+
+# Output de scripts em sessão
+*.log
+output-*.txt
+session-*.md
+
+# IDE/Editor
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Python (caso adicione scripts py no futuro)
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Build/test artifacts
+node_modules/
+dist/
+build/
